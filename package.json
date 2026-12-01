@@ -1,7 +1,7 @@
 {
   "name": "bookbay",
   "version": "1.0.0",
-  "description": "BookBay - an online bookstore for new and used books (KH5041CMD coursework)",
+  "description": "BookBay - an online bookstore for new and used books",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
