@@ -1,6 +1,5 @@
 // Auth controller: sign up, log in, log out and "who am I".
 const bcrypt = require('bcryptjs');
-const { matchedData } = require('express-validator');
 const userModel = require('../models/userModel');
 const { TOKEN_COOKIE, signToken, tokenCookieOptions } = require('../utils/tokens');
 const { resetLoginAttempts } = require('../middleware/security');
@@ -15,8 +14,7 @@ const sendLoginCookie = (res, user) => {
 
 // POST /api/v1/auth/register
 const register = async (req, res) => {
-  const { name, email, password } = matchedData(req);
-
+  const { name, email, password } = req.data
   const existing = await userModel.findByEmailWithPassword(email);
   if (existing) {
     throw new AppError(409, 'An account with this email already exists.');
@@ -38,7 +36,7 @@ const register = async (req, res) => {
 
 // POST /api/v1/auth/login
 const login = async (req, res) => {
-  const { email, password } = matchedData(req);
+  const { email, password } = req.data;
 
   const user = await userModel.findByEmailWithPassword(email);
   // Same message whether the email or the password is wrong,
@@ -48,6 +46,13 @@ const login = async (req, res) => {
   if (!isMatch) {
     securityLog('login_failed', { email, ip: req.ip });
     throw new AppError(401, 'Invalid email or password.');
+  }
+
+  // Deactivated by the admin. Checked only AFTER the password is correct,
+  // so someone guessing passwords learns nothing about the account.
+  if (!user.is_active) {
+    securityLog('login_blocked_inactive', { userId: user.id, ip: req.ip });
+    throw new AppError(403, 'This account has been deactivated. Please contact BookBay.');
   }
 
   resetLoginAttempts(req.ip);
