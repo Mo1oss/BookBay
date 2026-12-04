@@ -19,7 +19,7 @@ Built for the KH5041CMD Internet & Web Technologies coursework.
 | Database | MySQL 8 |
 | Real-time updates | Socket.IO (WebSockets) |
 | Authentication | bcryptjs (password hashing) + JSON Web Tokens in secure HttpOnly cookies |
-| Validation | express-validator |
+| Validation | Custom middleware (plain JavaScript) |
 
 ### Third-party plugins (npm packages)
 
@@ -31,7 +31,6 @@ Built for the KH5041CMD Internet & Web Technologies coursework.
 | `bcryptjs` | Hashing passwords |
 | `jsonwebtoken` | Creating and checking login tokens |
 | `cookie-parser` | Reading cookies from requests |
-| `express-validator` | Server-side input validation |
 | `dotenv` | Loading settings from the `.env` file |
 | `nodemon` (dev only) | Restarting the server automatically while developing |
 
@@ -157,7 +156,7 @@ bookbay/
 ├── routes/                 URL + HTTP method -> middleware -> controller
 ├── middleware/
 │   ├── auth.js             verifyToken, verifyAdmin, page guards
-│   ├── validators.js       express-validator rules
+│   ├── validators.js       custom middleware rules
 │   ├── security.js         Security headers, CSRF origin check, login rate limit
 │   └── errorHandler.js     404 and error responses
 ├── utils/                  Small helpers (tokens, transactions, cart maths, card checks, logging)
@@ -182,13 +181,14 @@ bookbay/
 - JWT stored in a cookie with `HttpOnly`, `SameSite=Strict`, `Secure` (over HTTPS) and an expiry time
 - No sensitive data in cookies (preference and recently-viewed cookies only hold a sort option and book ids)
 - Prepared statements for every SQL query (no SQL injection)
-- Server-side validation of every input with express-validator
+- Server-side validation of every input with custom middleware
 - Role checks on every admin API route and admin page; ownership checks on orders and accounts
 - Prices and totals always recalculated on the server; stock reserved inside a database transaction with row locks
 - Card number and CVV never stored – only the payment status, payment reference and last 4 digits
 - Content Security Policy, `X-Frame-Options`, `nosniff` and other security headers
 - CSRF protection with `SameSite=Strict` plus an `Origin` check on requests that change data
 - Login rate limiting (10 attempts per 15 minutes per IP)
+- Accounts deactivated by the admin can't log in, and their open sessions and live connections stop working at once (`is_active` is checked on every logged-in request, not just at login)
 - Security log (`logs/security.log`) for logins, failed logins, blocked requests and admin actions
 - HTML escaping on every page to prevent XSS
 
@@ -210,8 +210,12 @@ All responses are JSON in the form `{ "status": "success" | "fail" | "error", "m
 | GET / POST / PATCH / DELETE | `/api/v1/cart` · `/cart/count` · `/cart/:bookId` | Customer |
 | POST | `/api/v1/checkout` · `/checkout/:orderId/pay` | Customer |
 | GET | `/api/v1/orders` · `/orders/:id` | Customer (own orders only) |
+| PATCH | `/api/v1/orders/:id/cancel` (only while `pending` or `paid`) | Customer (own orders only) |
 | GET | `/api/v1/admin/orders` · `/admin/orders/:id` | Admin |
 | PATCH | `/api/v1/admin/orders/:id/status` | Admin |
+| GET | `/api/v1/admin/customers` · `/admin/customers/:id/orders` | Admin |
+| PATCH | `/api/v1/admin/customers/:id/status` (`{ "isActive": true \| false }`) | Admin |
+| GET | `/api/v1/admin/dashboard` | Admin |
 | GET / PUT | `/api/v1/preferences` | Anyone |
 
 WebSocket events: the browser sends `order:watch` (order id); the server sends `order:status` to that order's room and `order:updated` to admins.
