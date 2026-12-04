@@ -1,146 +1,384 @@
-// Server-side input validation with express-validator.
-// Every route that receives data runs one of these rule lists first, then
+// Server-side input validation written in plain JavaScript (no packages).
+// Every route that receives data runs one of these rule functions first, then
 // handleValidation. Bad input is rejected with 400 before it reaches a controller.
-const { body, param, query, validationResult } = require('express-validator');
+//
+// How it works:
+//   1. A rule function checks the input (req.body, req.params or req.query).
+//   2. Each problem is recorded with addError().
+//   3. Each clean value (trimmed, converted to a number...) is stored with save()
+//      in req.data. Controllers read their input from req.data.
+//   4. handleValidation sends a 400 if there were any errors, otherwise calls next().
 const { ORDER_STATUSES } = require('../utils/orderStatus');
 const { passesLuhn, isExpiryValid } = require('../utils/card');
 
 const CONDITIONS = ['New', 'Like New', 'Very Good', 'Good', 'Acceptable'];
+const SORT_OPTIONS = ['newest', 'price_asc', 'price_desc', 'title'];
 
 const strongPasswordMessage =
   'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol.';
 
-const strongPasswordOptions = {
-  minLength: 8,
-  minLowercase: 1,
-  minUppercase: 1,
-  minNumbers: 1,
-  minSymbols: 1,
+// ----- Small helpers -----
+
+// Records one problem with the input
+const addError = (req, field, message) => {
+  req.validationErrors = req.validationErrors || [];
+  req.validationErrors.push({ field, message });
 };
+
+// Adds clean values to req.data (merges, so idParam + body rules can be combined)
+const save = (req, values) => {
+  req.data = { ...req.data, ...values };
+};
+
+// Turns any value into trimmed text ("  hi " -> "hi", undefined -> "")
+const text = (value) => (value === undefined || value === null ? '' : String(value).trim());
+
+// True for a whole number between min and max ("5" passes, "5.5" and "abc" fail)
+const isInt = (value, min, max) => {
+  const s = text(value);
+  return /^-?\d+$/.test(s) && Number(s) >= min && Number(s) <= max;
+};
+
+// True for any number between min and max ("19.99" passes, "abc" fails)
+const isFloat = (value, min, max) => {
+  const s = text(value);
+  return s !== '' && Number.isFinite(Number(s)) && Number(s) >= min && Number(s) <= max;
+};
+
+const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+// At least 8 characters with a lowercase, an uppercase, a number and a symbol
+const isStrongPassword = (value) =>
+  value.length >= 8 &&
+  /[a-z]/.test(value) &&
+  /[A-Z]/.test(value) &&
+  /\d/.test(value) &&
+  /[^A-Za-z0-9]/.test(value);
+
+// True only for a full https:// address
+const isHttpsUrl = (value) => {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false; // new URL() throws when the text is not a URL at all
+  }
+};
+
+// Express 5 leaves req.body undefined when no JSON was sent, so never read it directly
+const bodyOf = (req) => req.body || {};
+
+// ----- handleValidation -----
 
 // Sends back the first problem found (plus the full list)
 const handleValidation = (req, res, next) => {
-  const result = validationResult(req);
-  if (!result.isEmpty()) {
-    const errors = result.array().map((err) => ({ field: err.path, message: err.msg }));
+  const errors = req.validationErrors || [];
+  if (errors.length > 0) {
     return res.status(400).json({ status: 'fail', message: errors[0].message, errors });
+  }
+  req.data = req.data || {}; // controllers can always destructure req.data safely
+  next();
+};
+
+// A route parameter that must be a positive whole number, e.g. /books/:id
+const idParam = (name) => (req, res, next) => {
+  if (!isInt(req.params[name], 1, Number.MAX_SAFE_INTEGER)) {
+    addError(req, name, 'Invalid id.');
+  } else {
+    save(req, { [name]: Number(req.params[name]) });
   }
   next();
 };
 
-const idParam = (name) =>
-  param(name).isInt({ min: 1 }).withMessage('Invalid id.').toInt();
-
 // ----- Auth & account -----
 
-const registerRules = [
-  body('name').trim().notEmpty().withMessage('Name is required.')
-    .isLength({ max: 100 }).withMessage('Name is too long.'),
-  body('email').trim().toLowerCase().isEmail().withMessage('Please enter a valid email address.')
-    .isLength({ max: 255 }),
-  body('password').isStrongPassword(strongPasswordOptions).withMessage(strongPasswordMessage)
-    .isLength({ max: 72 }).withMessage('Password is too long.'), // bcrypt only uses 72 bytes
-];
+// Shared by register and account: name and email
+const checkNameAndEmail = (req, body) => {
+  const name = text(body.name);
+  if (name === '') addError(req, 'name', 'Name is required.');
+  else if (name.length > 100) addError(req, 'name', 'Name is too long.');
 
-const loginRules = [
-  body('email').trim().toLowerCase().isEmail().withMessage('Please enter a valid email address.'),
-  body('password').notEmpty().withMessage('Password is required.'),
-];
+  const email = text(body.email).toLowerCase();
+  if (!isEmail(email)) addError(req, 'email', 'Please enter a valid email address.');
+  else if (email.length > 255) addError(req, 'email', 'Email is too long.');
 
-const accountRules = [
-  body('name').trim().notEmpty().withMessage('Name is required.')
-    .isLength({ max: 100 }).withMessage('Name is too long.'),
-  body('email').trim().toLowerCase().isEmail().withMessage('Please enter a valid email address.'),
-  body('address').optional({ values: 'null' }).trim()
-    .isLength({ max: 500 }).withMessage('Address is too long.'),
-  body('currentPassword').optional({ values: 'falsy' }).isString(),
-  body('newPassword').optional({ values: 'falsy' })
-    .isStrongPassword(strongPasswordOptions).withMessage(strongPasswordMessage)
-    .isLength({ max: 72 }).withMessage('Password is too long.'),
-];
+  save(req, { name, email });
+};
+
+// Shared by register and account: a new password
+const checkNewPassword = (req, field, password) => {
+  if (!isStrongPassword(password)) addError(req, field, strongPasswordMessage);
+  else if (password.length > 72) addError(req, field, 'Password is too long.'); // bcrypt only uses 72 bytes
+};
+
+const registerRules = (req, res, next) => {
+  const body = bodyOf(req);
+  checkNameAndEmail(req, body);
+
+  const password = String(body.password ?? ''); // passwords are never trimmed
+  checkNewPassword(req, 'password', password);
+  save(req, { password });
+  next();
+};
+
+const loginRules = (req, res, next) => {
+  const body = bodyOf(req);
+  const email = text(body.email).toLowerCase();
+  if (!isEmail(email)) addError(req, 'email', 'Please enter a valid email address.');
+
+  const password = String(body.password ?? '');
+  if (password === '') addError(req, 'password', 'Password is required.');
+
+  save(req, { email, password });
+  next();
+};
+
+const accountRules = (req, res, next) => {
+  const body = bodyOf(req);
+  checkNameAndEmail(req, body);
+
+  // Address is optional: only checked when it was sent
+  if (body.address !== undefined && body.address !== null) {
+    const address = text(body.address);
+    if (address.length > 500) addError(req, 'address', 'Address is too long.');
+    else save(req, { address });
+  }
+
+  // Password change is optional: only checked when filled in
+  if (body.currentPassword) {
+    if (typeof body.currentPassword !== 'string') addError(req, 'currentPassword', 'Invalid value.');
+    else save(req, { currentPassword: body.currentPassword });
+  }
+  if (body.newPassword) {
+    const newPassword = String(body.newPassword);
+    checkNewPassword(req, 'newPassword', newPassword);
+    save(req, { newPassword });
+  }
+  next();
+};
 
 // ----- Books -----
 
-const bookQueryRules = [
-  query('q').optional().trim().isLength({ max: 100 }),
-  query('genre').optional().trim().isLength({ max: 100 }),
-  query('author').optional().trim().isLength({ max: 255 }),
-  query('condition').optional({ values: 'falsy' })
-    .isIn(['new', 'used', ...CONDITIONS]).withMessage('Unknown condition.'),
-  query('minPrice').optional({ values: 'falsy' }).isFloat({ min: 0 }).withMessage('Min price must be a positive number.').toFloat(),
-  query('maxPrice').optional({ values: 'falsy' }).isFloat({ min: 0 }).withMessage('Max price must be a positive number.').toFloat(),
-  query('sort').optional({ values: 'falsy' }).isIn(['newest', 'price_asc', 'price_desc', 'title']),
-  query('page').optional().isInt({ min: 1 }).toInt(),
-  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
-];
+// Search filters from the URL, e.g. /books?q=dune&minPrice=5. Every one is optional.
+const bookQueryRules = (req, res, next) => {
+  const query = req.query || {};
 
-const bookRules = [
-  body('title').trim().notEmpty().withMessage('Title is required.').isLength({ max: 255 }),
-  body('author').trim().notEmpty().withMessage('Author is required.').isLength({ max: 255 }),
-  body('genre').trim().notEmpty().withMessage('Genre is required.').isLength({ max: 100 }),
-  body('isbn').optional({ values: 'falsy' }).trim()
-    .matches(/^[0-9Xx-]{10,17}$/).withMessage('ISBN should be 10 or 13 digits.'),
-  body('description').optional({ values: 'falsy' }).trim().isLength({ max: 2000 }),
-  body('bookCondition').isIn(CONDITIONS).withMessage('Choose a valid condition.'),
-  body('conditionNote').optional({ values: 'falsy' }).trim().isLength({ max: 255 }),
-  body('price').isFloat({ min: 0, max: 100000 }).withMessage('Price must be a number from 0 to 100000.').toFloat(),
-  body('stock').isInt({ min: 0, max: 10000 }).withMessage('Stock must be a whole number from 0 to 10000.').toInt(),
-  body('coverUrl').optional({ values: 'falsy' }).trim()
-    .isURL({ protocols: ['https'], require_protocol: true }).withMessage('Cover URL must start with https://'),
-];
+  // Free-text filters: trimmed and limited in length
+  const textLimits = { q: 100, genre: 100, author: 255 };
+  for (const [field, max] of Object.entries(textLimits)) {
+    if (query[field] !== undefined) {
+      const value = text(query[field]);
+      if (value.length > max) addError(req, field, `${field} is too long.`);
+      else save(req, { [field]: value });
+    }
+  }
+
+  if (query.condition) {
+    if (!['new', 'used', ...CONDITIONS].includes(query.condition)) {
+      addError(req, 'condition', 'Unknown condition.');
+    } else {
+      save(req, { condition: query.condition });
+    }
+  }
+
+  if (query.minPrice) {
+    if (!isFloat(query.minPrice, 0, Infinity)) addError(req, 'minPrice', 'Min price must be a positive number.');
+    else save(req, { minPrice: Number(query.minPrice) });
+  }
+  if (query.maxPrice) {
+    if (!isFloat(query.maxPrice, 0, Infinity)) addError(req, 'maxPrice', 'Max price must be a positive number.');
+    else save(req, { maxPrice: Number(query.maxPrice) });
+  }
+
+  if (query.sort) {
+    if (!SORT_OPTIONS.includes(query.sort)) addError(req, 'sort', 'Unknown sort option.');
+    else save(req, { sort: query.sort });
+  }
+
+  if (query.page !== undefined) {
+    if (!isInt(query.page, 1, Number.MAX_SAFE_INTEGER)) addError(req, 'page', 'Invalid page.');
+    else save(req, { page: Number(query.page) });
+  }
+  if (query.limit !== undefined) {
+    if (!isInt(query.limit, 1, 100)) addError(req, 'limit', 'Limit must be between 1 and 100.');
+    else save(req, { limit: Number(query.limit) });
+  }
+  next();
+};
+
+// Shared stock check (used by bookRules and stockRules)
+const checkStock = (req, stock) => {
+  if (!isInt(stock, 0, 10000)) addError(req, 'stock', 'Stock must be a whole number from 0 to 10000.');
+  else save(req, { stock: Number(stock) });
+};
+
+// The add / edit book form (admin)
+const bookRules = (req, res, next) => {
+  const body = bodyOf(req);
+
+  // Required text fields
+  const required = [
+    ['title', 'Title', 255],
+    ['author', 'Author', 255],
+    ['genre', 'Genre', 100],
+  ];
+  for (const [field, label, max] of required) {
+    const value = text(body[field]);
+    if (value === '') addError(req, field, `${label} is required.`);
+    else if (value.length > max) addError(req, field, `${label} is too long.`);
+    else save(req, { [field]: value });
+  }
+
+  // Optional fields: only checked when filled in
+  if (body.isbn) {
+    const isbn = text(body.isbn);
+    if (!/^[0-9Xx-]{10,17}$/.test(isbn)) addError(req, 'isbn', 'ISBN should be 10 or 13 digits.');
+    else save(req, { isbn });
+  }
+  if (body.description) {
+    const description = text(body.description);
+    if (description.length > 2000) addError(req, 'description', 'Description is too long.');
+    else save(req, { description });
+  }
+  if (body.conditionNote) {
+    const conditionNote = text(body.conditionNote);
+    if (conditionNote.length > 255) addError(req, 'conditionNote', 'Condition note is too long.');
+    else save(req, { conditionNote });
+  }
+  if (body.coverUrl) {
+    const coverUrl = text(body.coverUrl);
+    if (!isHttpsUrl(coverUrl)) addError(req, 'coverUrl', 'Cover URL must start with https://');
+    else save(req, { coverUrl });
+  }
+
+  if (!CONDITIONS.includes(body.bookCondition)) addError(req, 'bookCondition', 'Choose a valid condition.');
+  else save(req, { bookCondition: body.bookCondition });
+
+  if (!isFloat(body.price, 0, 100000)) addError(req, 'price', 'Price must be a number from 0 to 100000.');
+  else save(req, { price: Number(body.price) });
+
+  checkStock(req, body.stock);
+  next();
+};
 
 const stockRules = [
   idParam('id'),
-  body('stock').isInt({ min: 0, max: 10000 }).withMessage('Stock must be a whole number from 0 to 10000.').toInt(),
+  (req, res, next) => {
+    checkStock(req, bodyOf(req).stock);
+    next();
+  },
 ];
 
 // ----- Wishlist & cart -----
 
-const bookIdBodyRules = [
-  body('bookId').isInt({ min: 1 }).withMessage('Invalid book.').toInt(),
-];
+// Shared: a bookId in the body
+const checkBookId = (req, bookId) => {
+  if (!isInt(bookId, 1, Number.MAX_SAFE_INTEGER)) addError(req, 'bookId', 'Invalid book.');
+  else save(req, { bookId: Number(bookId) });
+};
 
-const addToCartRules = [
-  body('bookId').isInt({ min: 1 }).withMessage('Invalid book.').toInt(),
-  body('quantity').optional().isInt({ min: 1, max: 20 }).withMessage('Quantity must be between 1 and 20.').toInt(),
-];
+// Shared: a quantity from 1 to 20
+const checkQuantity = (req, quantity) => {
+  if (!isInt(quantity, 1, 20)) addError(req, 'quantity', 'Quantity must be between 1 and 20.');
+  else save(req, { quantity: Number(quantity) });
+};
+
+const bookIdBodyRules = (req, res, next) => {
+  checkBookId(req, bodyOf(req).bookId);
+  next();
+};
+
+const addToCartRules = (req, res, next) => {
+  const body = bodyOf(req);
+  checkBookId(req, body.bookId);
+  // Quantity is optional here (the controller uses 1 when it is missing)
+  if (body.quantity !== undefined) checkQuantity(req, body.quantity);
+  next();
+};
 
 const cartQuantityRules = [
   idParam('bookId'),
-  body('quantity').isInt({ min: 1, max: 20 }).withMessage('Quantity must be between 1 and 20.').toInt(),
+  (req, res, next) => {
+    checkQuantity(req, bodyOf(req).quantity);
+    next();
+  },
 ];
 
 // ----- Checkout -----
 
-const checkoutRules = [
-  body('address').trim().notEmpty().withMessage('Please enter a delivery address.')
-    .isLength({ min: 10, max: 500 }).withMessage('Please enter the full delivery address (at least 10 characters).'),
-];
+const checkoutRules = (req, res, next) => {
+  const address = text(bodyOf(req).address);
+  if (address === '') {
+    addError(req, 'address', 'Please enter a delivery address.');
+  } else if (address.length < 10 || address.length > 500) {
+    addError(req, 'address', 'Please enter the full delivery address (at least 10 characters).');
+  } else {
+    save(req, { address });
+  }
+  next();
+};
 
 const paymentRules = [
   idParam('orderId'),
-  body('cardName').trim().notEmpty().withMessage('Name on card is required.').isLength({ max: 100 }),
-  body('cardNumber').custom((value) => passesLuhn(value)).withMessage('Card number is not valid.'),
-  body('expiry').custom((value) => isExpiryValid(value)).withMessage('Expiry date must be MM/YY and not in the past.'),
-  body('cvv').matches(/^\d{3,4}$/).withMessage('CVV must be 3 or 4 digits.'),
+  (req, res, next) => {
+    const body = bodyOf(req);
+
+    const cardName = text(body.cardName);
+    if (cardName === '') addError(req, 'cardName', 'Name on card is required.');
+    else if (cardName.length > 100) addError(req, 'cardName', 'Name on card is too long.');
+
+    if (!passesLuhn(body.cardNumber)) addError(req, 'cardNumber', 'Card number is not valid.');
+    if (!isExpiryValid(body.expiry)) addError(req, 'expiry', 'Expiry date must be MM/YY and not in the past.');
+    if (!/^\d{3,4}$/.test(String(body.cvv ?? ''))) addError(req, 'cvv', 'CVV must be 3 or 4 digits.');
+
+    save(req, { cardName, cardNumber: body.cardNumber, expiry: body.expiry, cvv: body.cvv });
+    next();
+  },
 ];
 
 // ----- Orders -----
 
 const orderStatusRules = [
   idParam('id'),
-  body('status').isIn(ORDER_STATUSES).withMessage('Unknown status.'),
+  (req, res, next) => {
+    const { status } = bodyOf(req);
+    if (!ORDER_STATUSES.includes(status)) addError(req, 'status', 'Unknown status.');
+    else save(req, { status });
+    next();
+  },
 ];
 
-const orderListRules = [
-  query('status').optional({ values: 'falsy' }).isIn(ORDER_STATUSES).withMessage('Unknown status.'),
+// Optional ?status= filter on the admin orders list
+const orderListRules = (req, res, next) => {
+  const status = (req.query || {}).status;
+  if (status) {
+    if (!ORDER_STATUSES.includes(status)) addError(req, 'status', 'Unknown status.');
+    else save(req, { status });
+  }
+  next();
+};
+
+// ----- Admin: customers -----
+
+// PATCH /admin/customers/:id/status  { isActive: true | false }
+// Only a real JSON boolean is accepted (not "true", 1 or "yes").
+const customerStatusRules = [
+  idParam('id'),
+  (req, res, next) => {
+    const { isActive } = bodyOf(req);
+    if (typeof isActive !== 'boolean') addError(req, 'isActive', 'isActive must be true or false.');
+    else save(req, { isActive });
+    next();
+  },
 ];
 
 // ----- Preferences -----
 
-const preferenceRules = [
-  body('sort').isIn(['newest', 'price_asc', 'price_desc', 'title']).withMessage('Unknown sort option.'),
-];
+const preferenceRules = (req, res, next) => {
+  const { sort } = bodyOf(req);
+  if (!SORT_OPTIONS.includes(sort)) addError(req, 'sort', 'Unknown sort option.');
+  else save(req, { sort });
+  next();
+};
 
 module.exports = {
   CONDITIONS,
@@ -159,5 +397,6 @@ module.exports = {
   paymentRules,
   orderStatusRules,
   orderListRules,
+  customerStatusRules,
   preferenceRules,
 };
