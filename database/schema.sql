@@ -13,6 +13,9 @@ DROP TABLE IF EXISTS books;
 DROP TABLE IF EXISTS users;
 
 -- Customers and admins. Passwords are stored as bcrypt hashes, never as plain text.
+-- is_active: 1 = can log in, 0 = deactivated by the admin (login and all requests are blocked).
+-- To add it to an existing database without losing data, run:
+--   ALTER TABLE users ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER address;
 CREATE TABLE users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
@@ -20,6 +23,7 @@ CREATE TABLE users (
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
   address VARCHAR(500) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
