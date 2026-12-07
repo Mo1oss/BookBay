@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage customers – BookBay Admin</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/api.js" defer></script>
+  <script src="/js/nav.js" defer></script>
+  <script src="/js/admin-customers.js" defer></script>
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <h1>Manage customers</h1>
+    <div id="page-message" class="hidden"></div>
+
+    <div class="admin-layout">
+      <div class="table-wrap panel">
+        <table>
+          <thead>
+            <tr><th>Customer</th><th>Joined</th><th>Orders</th><th>Account</th><th></th></tr>
+          </thead>
+          <tbody id="customers-table"></tbody>
+        </table>
+      </div>
+
+      <section id="customer-detail" class="panel">
+        <p class="muted">Select a customer to see their orders.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay Admin</div>
+  </footer>
+</body>
+</html>
