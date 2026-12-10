@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My wishlist – BookBay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <h1>My wishlist</h1>
+    <div id="message" class="hidden"></div>
+    <div id="wishlist"><p class="muted">Loading...</p></div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    const wishlistBox = document.getElementById('wishlist');
+
+    async function loadWishlist() {
+      try {
+        const result = await api('/wishlist');
+        const items = result.data.items;
+
+        if (items.length === 0) {
+          wishlistBox.innerHTML = `
+            <div class="panel empty-state">
+              <p>Your wishlist is empty.</p>
+              <a class="btn" href="index.html">Browse books</a>
+            </div>`;
+          return;
+        }
+
+        const rows = items.map((item) => `
+          <tr>
+            <td>
+              <div class="cell-book">
+                ${coverImg(item, 'thumb')}
+                <div>
+                  <a href="book.html?id=${item.bookId}">${esc(item.title)}</a>
+                  <div class="small muted">${esc(item.author)}</div>
+                </div>
+              </div>
+            </td>
+            <td>${conditionBadge(item.bookCondition)}</td>
+            <td class="price">${money(item.price)}</td>
+            <td>${stockText(item.stock)}</td>
+            <td>
+              <div class="row-actions">
+                <button type="button" class="btn btn-small" onclick="moveToCart(${item.bookId})" ${item.stock <= 0 ? 'disabled' : ''}>Move to cart</button>
+                <button type="button" class="btn btn-small btn-danger" onclick="removeItem(${item.bookId})">Remove</button>
+              </div>
+            </td>
+          </tr>`).join('');
+
+        wishlistBox.innerHTML = `
+          <div class="table-wrap panel">
+            <table>
+              <thead><tr><th>Book</th><th>Condition</th><th>Price</th><th>Availability</th><th></th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`;
+      } catch (err) {
+        wishlistBox.innerHTML = '';
+        showMessage('message', err.message);
+      }
+    }
+
+    async function moveToCart(bookId) {
+      try {
+        const result = await api(`/wishlist/${bookId}/move-to-cart`, 'POST');
+        toast(result.message);
+        refreshCartCount();
+        loadWishlist();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function removeItem(bookId) {
+      try {
+        const result = await api(`/wishlist/${bookId}`, 'DELETE');
+        toast(result.message);
+        loadWishlist();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function start() {
+      if (!(await requireLogin())) return;
+      loadWishlist();
+    }
+    start();
+  </script>
+</body>
+</html>
