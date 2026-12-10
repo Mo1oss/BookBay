@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookBay – New and used books</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>New and used books, graded honestly.</h1>
+      <p>Every used copy has its own condition grade, price and note, so you know exactly what you're getting.</p>
+    </section>
+
+    <!-- Search and filters -->
+    <form id="filter-form" class="filters">
+      <div class="search-field">
+        <label for="q">Search</label>
+        <input type="search" id="q" placeholder="Title or author" maxlength="100">
+      </div>
+      <div>
+        <label for="genre">Genre</label>
+        <select id="genre"><option value="">All genres</option></select>
+      </div>
+      <div>
+        <label for="author">Author</label>
+        <select id="author"><option value="">All authors</option></select>
+      </div>
+      <div>
+        <label for="condition">Condition</label>
+        <select id="condition">
+          <option value="">New and used</option>
+          <option value="new">New only</option>
+          <option value="used">Used only (any grade)</option>
+          <option value="Like New">Used – Like New</option>
+          <option value="Very Good">Used – Very Good</option>
+          <option value="Good">Used – Good</option>
+          <option value="Acceptable">Used – Acceptable</option>
+        </select>
+      </div>
+      <div>
+        <label>Price (EGP)</label>
+        <div class="price-range">
+          <input type="number" id="minPrice" placeholder="Min" min="0">
+          <input type="number" id="maxPrice" placeholder="Max" min="0">
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button type="submit" class="btn">Search</button>
+        <button type="button" class="btn btn-outline" id="reset-button">Reset</button>
+      </div>
+    </form>
+
+    <div id="message" class="hidden"></div>
+
+    <div class="results-bar">
+      <p id="results-info" class="muted">Loading books...</p>
+      <select id="sort" aria-label="Sort by">
+        <option value="newest">Newest first</option>
+        <option value="price_asc">Price: low to high</option>
+        <option value="price_desc">Price: high to low</option>
+        <option value="title">Title A–Z</option>
+      </select>
+    </div>
+
+    <div id="book-grid" class="book-grid"></div>
+    <div id="pagination" class="pagination"></div>
+
+    <section id="recent-section" class="recent-strip page hidden">
+      <h2>Recently viewed</h2>
+      <div id="recent-grid" class="book-grid"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project · Book covers from Open Library</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    let user = null;
+    let currentPage = 1;
+
+    // One book card in the grid
+    function bookCard(book) {
+      const outOfStock = book.stock <= 0;
+      return `
+        <article class="book-card">
+          <a class="cover-link" href="book.html?id=${book.id}">${coverImg(book)}</a>
+          <div class="card-body">
+            <div>${conditionBadge(book.bookCondition)}</div>
+            <a class="title" href="book.html?id=${book.id}">${esc(book.title)}</a>
+            <span class="author">${esc(book.author)}</span>
+            <div class="price-row">
+              <span class="price">${money(book.price)}</span>
+              ${stockText(book.stock)}
+            </div>
+            <div class="card-actions">
+              <button type="button" class="btn btn-small" onclick="addToCart(${book.id})" ${outOfStock ? 'disabled' : ''}>
+                ${outOfStock ? 'Out of Stock' : 'Add to cart'}
+              </button>
+              <button type="button" class="btn btn-small btn-outline" onclick="addToWishlist(${book.id})" title="Save to wishlist">♡</button>
+            </div>
+          </div>
+        </article>`;
+    }
+
+    // Reads the filters and builds "?q=...&genre=..." (empty fields are skipped)
+    function buildQuery() {
+      const params = new URLSearchParams();
+      for (const id of ['q', 'genre', 'author', 'condition', 'minPrice', 'maxPrice', 'sort']) {
+        const value = document.getElementById(id).value.trim();
+        if (value) params.append(id, value);
+      }
+      params.append('page', currentPage);
+      return params.toString();
+    }
+
+    async function loadBooks() {
+      const grid = document.getElementById('book-grid');
+      showMessage('message', '');
+      try {
+        const result = await api('/books?' + buildQuery());
+        const { books, total, page, totalPages } = result.data;
+
+        grid.innerHTML = books.length
+          ? books.map(bookCard).join('')
+          : '<div class="empty-state">No books match your search. Try different filters.</div>';
+        document.getElementById('results-info').textContent = `${total} ${total === 1 ? 'book' : 'books'} found`;
+
+        // Previous / next page buttons
+        document.getElementById('pagination').innerHTML = totalPages <= 1 ? '' : `
+          <button type="button" class="btn btn-outline btn-small" onclick="goToPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>← Previous</button>
+          <span class="muted">Page ${page} of ${totalPages}</span>
+          <button type="button" class="btn btn-outline btn-small" onclick="goToPage(${page + 1})" ${page >= totalPages ? 'disabled' : ''}>Next →</button>`;
+      } catch (err) {
+        grid.innerHTML = '';
+        document.getElementById('results-info').textContent = '';
+        showMessage('message', err.message);
+      }
+    }
+
+    function goToPage(page) {
+      currentPage = page;
+      loadBooks();
+    }
+
+    // Fills the genre and author dropdowns
+    async function loadFilters() {
+      try {
+        const result = await api('/books/filters');
+        document.getElementById('genre').innerHTML += result.data.genres
+          .map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+        document.getElementById('author').innerHTML += result.data.authors
+          .map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+      } catch (err) {
+        // the page still works without the dropdown options
+      }
+    }
+
+    // The saved sort order comes from the bb_prefs cookie
+    async function loadPreferences() {
+      try {
+        const result = await api('/preferences');
+        document.getElementById('sort').value = result.data.preferences.sort;
+      } catch (err) {
+        // keep the default sort
+      }
+    }
+
+    // "Recently viewed" comes from the bb_recent cookie
+    async function loadRecentlyViewed() {
+      try {
+        const result = await api('/books/recent');
+        if (result.data.books.length === 0) return;
+        document.getElementById('recent-grid').innerHTML = result.data.books.map(bookCard).join('');
+        document.getElementById('recent-section').classList.remove('hidden');
+      } catch (err) {
+        // not important enough to show an error
+      }
+    }
+
+    async function addToCart(bookId) {
+      if (!user) return (window.location.href = 'login.html');
+      try {
+        const result = await api('/cart', 'POST', { bookId, quantity: 1 });
+        toast(result.message);
+        refreshCartCount();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function addToWishlist(bookId) {
+      if (!user) return (window.location.href = 'login.html');
+      try {
+        const result = await api('/wishlist', 'POST', { bookId });
+        toast(result.message);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    document.getElementById('filter-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      goToPage(1);
+    });
+
+    document.getElementById('reset-button').addEventListener('click', () => {
+      for (const id of ['q', 'genre', 'author', 'condition', 'minPrice', 'maxPrice']) {
+        document.getElementById(id).value = '';
+      }
+      goToPage(1);
+    });
+
+    // Changing the sort also saves it in the preferences cookie
+    document.getElementById('sort').addEventListener('change', (e) => {
+      goToPage(1);
+      api('/preferences', 'PUT', { sort: e.target.value }).catch(() => {});
+    });
+
+    async function start() {
+      user = await loadHeader();
+      await Promise.all([loadFilters(), loadPreferences()]);
+      loadBooks();
+      loadRecentlyViewed();
+    }
+    start();
+  </script>
+</body>
+</html>
