@@ -1,7 +1,2 @@
-/.env
-/node_modules/
-/logs/
-/certs/
-/.idea/
-/.vscode/
 .DS_Store
+.vscode/
