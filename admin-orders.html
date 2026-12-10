@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage orders – BookBay Admin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <h1>Manage orders</h1>
+    <div id="message" class="hidden"></div>
+
+    <div class="admin-toolbar">
+      <div>
+        <label for="status-filter">Show</label>
+        <select id="status-filter" onchange="loadOrders()">
+          <option value="">All orders</option>
+          <option value="pending">Pending</option>
+          <option value="paid">Paid</option>
+          <option value="processing">Processing</option>
+          <option value="shipped">Shipped</option>
+          <option value="delivered">Delivered</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn-outline" onclick="loadOrders()">Refresh</button>
+    </div>
+
+    <div class="admin-layout">
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Payment</th><th></th></tr></thead>
+          <tbody id="orders-table"></tbody>
+        </table>
+      </div>
+      <section id="order-detail" class="panel">
+        <p class="muted">Select an order to see its details and change its status.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay Admin</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    let selectedId = null;
+
+    async function loadOrders() {
+      const status = document.getElementById('status-filter').value;
+      try {
+        const result = await api('/admin/orders' + (status ? `?status=${status}` : ''));
+        const orders = result.data.orders;
+
+        document.getElementById('orders-table').innerHTML = orders.length === 0
+          ? '<tr><td colspan="6" class="empty-state">No orders found.</td></tr>'
+          : orders.map((order) => `
+            <tr class="${order.id === selectedId ? 'selected' : ''}">
+              <td><strong>#${order.id}</strong><div class="small muted">${formatDate(order.createdAt)}</div></td>
+              <td>${esc(order.customerName)}<div class="small muted">${esc(order.customerEmail)}</div></td>
+              <td class="price">${money(order.total)}</td>
+              <td>${statusBadge(order.status)}</td>
+              <td>${statusBadge(order.paymentStatus)}</td>
+              <td><button type="button" class="btn btn-small btn-outline" onclick="loadOrder(${order.id})">View</button></td>
+            </tr>`).join('');
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    }
+
+    // The detail panel on the right, with the "Move to" form
+    function showOrder(order) {
+      const items = order.items.map((item) => `
+        <li>
+          <span>${esc(item.title)} <span class="small muted">(${esc(item.bookCondition)}) × ${item.quantity}</span></span>
+          <span>${money(item.unitPrice * item.quantity)}</span>
+        </li>`).join('');
+
+      const history = order.history.slice().reverse().map((entry) => `
+        <li>
+          <span>${statusBadge(entry.status)} ${esc(entry.note || '')}</span>
+          <span class="small muted">${formatDate(entry.changedAt)}</span>
+        </li>`).join('');
+
+      // Only the statuses allowed by the server's rules are offered
+      const statusForm = order.allowedNextStatuses.length
+        ? `<form class="status-form" onsubmit="updateStatus(event)">
+             <div>
+               <label for="new-status">Move to</label>
+               <select id="new-status">
+                 ${order.allowedNextStatuses.map((s) => `<option value="${s}">${s.charAt(0).toUpperCase() + s.slice(1)}</option>`).join('')}
+               </select>
+             </div>
+             <button type="submit" class="btn">Update status</button>
+           </form>`
+        : '<p class="muted">This order is finished. Its status can no longer change.</p>';
+
+      document.getElementById('order-detail').innerHTML = `
+        <h2>Order #${order.id} ${statusBadge(order.status)}</h2>
+        <div id="detail-message" class="hidden"></div>
+        ${statusForm}
+        <dl class="details-grid mt">
+          <div><dt>Customer</dt><dd>${esc(order.customerName)}<br><span class="small">${esc(order.customerEmail)}</span></dd></div>
+          <div><dt>Delivery address</dt><dd>${esc(order.deliveryAddress)}</dd></div>
+          <div><dt>Payment</dt><dd>${statusBadge(order.paymentStatus)}<br>
+            <span class="small">${esc(order.paymentRef || 'No reference')}${order.cardLast4 ? ' · •••• ' + esc(order.cardLast4) : ''}</span></dd></div>
+        </dl>
+        <h3 class="mt">Books</h3>
+        <ul class="summary-list">${items}</ul>
+        <div class="summary-total"><span>Total</span><span>${money(order.total)}</span></div>
+        <h3 class="mt">History</h3>
+        <ul class="history">${history}</ul>`;
+    }
+
+    async function loadOrder(id) {
+      try {
+        const result = await api(`/admin/orders/${id}`);
+        selectedId = id;
+        showOrder(result.data.order);
+        loadOrders(); // highlights the selected row
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    }
+
+    async function updateStatus(e) {
+      e.preventDefault();
+      const status = document.getElementById('new-status').value;
+      if (status === 'cancelled' && !confirm('Cancel this order? The books will go back into stock.')) return;
+      try {
+        const result = await api(`/admin/orders/${selectedId}/status`, 'PATCH', { status });
+        toast(result.message);
+        showOrder(result.data.order);
+        loadOrders();
+      } catch (err) {
+        showMessage('detail-message', err.message);
+      }
+    }
+
+    async function start() {
+      if (!(await requireLogin(true))) return;
+      loadOrders();
+    }
+    start();
+  </script>
+</body>
+</html>
