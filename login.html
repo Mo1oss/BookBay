@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Log in – BookBay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <div class="panel narrow">
+      <h1>Log in</h1>
+      <p class="muted">Customers and admins both log in here.</p>
+      <div id="message" class="hidden"></div>
+      <form id="login-form" class="form" novalidate>
+        <div>
+          <label for="email">Email</label>
+          <input type="email" id="email" autocomplete="email" required>
+        </div>
+        <div>
+          <label for="password">Password</label>
+          <input type="password" id="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-block">Log in</button>
+      </form>
+      <p class="small">New to BookBay? <a href="signup.html">Create an account</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    loadHeader();
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value; // never trim passwords
+
+      // Quick checks in the browser (the server checks again)
+      if (!email.includes('@')) return showMessage('message', 'Please enter a valid email address.');
+      if (!password) return showMessage('message', 'Password is required.');
+
+      try {
+        const result = await api('/auth/login', 'POST', { email, password });
+        // The server put the login token in a secure cookie
+        window.location.href = result.data.user.role === 'admin' ? 'admin-orders.html' : 'index.html';
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    });
+  </script>
+</body>
+</html>

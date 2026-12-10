@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Checkout – BookBay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <h1>Checkout</h1>
+    <div id="message" class="hidden"></div>
+
+    <!-- Step 1: delivery address and order summary -->
+    <section id="step-address" class="checkout-grid hidden">
+      <div class="panel">
+        <h2>1. Delivery address</h2>
+        <div id="address-message" class="hidden"></div>
+        <form id="address-form" class="form" novalidate>
+          <div>
+            <label for="address">Address <span class="hint">Street, building, area and city</span></label>
+            <textarea id="address" maxlength="500" required></textarea>
+          </div>
+          <button type="submit" class="btn">Continue to payment</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>Order summary</h2>
+        <ul id="summary-items" class="summary-list"></ul>
+        <div class="summary-total"><span>Total</span><span id="summary-total"></span></div>
+        <p class="small muted">Prices are checked again on the server when you continue.</p>
+      </div>
+    </section>
+
+    <!-- Step 2: mock payment -->
+    <section id="step-payment" class="checkout-grid hidden">
+      <div class="panel">
+        <h2>2. Payment</h2>
+        <p>Order <strong id="payment-order"></strong> · Total <strong id="payment-total"></strong></p>
+        <div id="payment-message" class="hidden"></div>
+        <form id="payment-form" class="form" novalidate autocomplete="off">
+          <div>
+            <label for="cardName">Name on card</label>
+            <input type="text" id="cardName" maxlength="100" required>
+          </div>
+          <div>
+            <label for="cardNumber">Card number</label>
+            <input type="text" id="cardNumber" inputmode="numeric" maxlength="23" placeholder="4242 4242 4242 4242" required>
+          </div>
+          <div class="form-row">
+            <div>
+              <label for="expiry">Expiry (MM/YY)</label>
+              <input type="text" id="expiry" inputmode="numeric" maxlength="5" placeholder="12/29" required>
+            </div>
+            <div>
+              <label for="cvv">CVV</label>
+              <input type="password" id="cvv" inputmode="numeric" maxlength="4" required>
+            </div>
+          </div>
+          <button type="submit" class="btn">Pay now</button>
+        </form>
+      </div>
+      <div class="panel test-cards">
+        <h2>Test payment</h2>
+        <p>This is a simulated payment. No money is taken.</p>
+        <p>Successful payment: <code>4242 4242 4242 4242</code></p>
+        <p>Declined payment: <code>4000 0000 0000 0002</code></p>
+        <p>Use any future expiry date and any 3-digit CVV.</p>
+        <p class="muted">BookBay never stores your card number or CVV. Only the last 4 digits and the payment reference are saved.</p>
+      </div>
+    </section>
+
+    <!-- Step 3a: payment succeeded -->
+    <section id="step-done" class="panel medium hidden">
+      <h2>Thank you! Your order is confirmed.</h2>
+      <p>Order number: <strong id="done-order"></strong></p>
+      <p>Payment reference: <strong id="done-ref"></strong> (card ending <span id="done-last4"></span>)</p>
+      <p>Total paid: <strong id="done-total"></strong></p>
+      <p>
+        <a class="btn" id="track-link" href="orders.html">Track my order</a>
+        <a class="btn btn-outline" href="index.html">Continue shopping</a>
+      </p>
+    </section>
+
+    <!-- Step 3b: payment failed -->
+    <section id="step-failed" class="panel medium hidden">
+      <h2>Payment failed</h2>
+      <div id="failed-message" class="message message--error"></div>
+      <p>Your order was cancelled and the books were put back in stock. Your cart has been kept.</p>
+      <p>
+        <button type="button" class="btn" onclick="loadSummary()">Try again</button>
+        <a class="btn btn-outline" href="cart.html">Back to cart</a>
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    let orderId = null; // the pending order created in step 1
+
+    // Shows one step and hides the others
+    function showStep(stepId) {
+      for (const id of ['step-address', 'step-payment', 'step-done', 'step-failed']) {
+        document.getElementById(id).classList.toggle('hidden', id !== stepId);
+      }
+      window.scrollTo(0, 0);
+    }
+
+    async function loadSummary() {
+      orderId = null;
+      try {
+        const [cartResult, accountResult] = await Promise.all([api('/cart'), api('/account')]);
+        const cart = cartResult.data;
+
+        if (cart.items.length === 0) {
+          return showMessage('message', 'Your cart is empty. Add some books before checking out.', 'info');
+        }
+        if (cart.problems.length > 0) {
+          return showMessage('message', 'Some books in your cart are no longer available in that quantity. Please update your cart first.');
+        }
+
+        document.getElementById('summary-items').innerHTML = cart.items.map((item) => `
+          <li>
+            <span>${esc(item.title)} <span class="small muted">(${esc(item.bookCondition)}) × ${item.quantity}</span></span>
+            <span>${money(item.lineTotal)}</span>
+          </li>`).join('');
+        document.getElementById('summary-total').textContent = money(cart.total);
+
+        // Use the address saved on the account page
+        document.getElementById('address').value = accountResult.data.user.address || '';
+        showStep('step-address');
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    }
+
+    // Step 1: the server reserves the stock and creates a "pending" order
+    document.getElementById('address-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const address = document.getElementById('address').value.trim();
+      if (!address) return showMessage('address-message', 'Please enter a delivery address.');
+
+      try {
+        const result = await api('/checkout', 'POST', { address });
+        orderId = result.data.orderId;
+        document.getElementById('payment-order').textContent = '#' + orderId;
+        document.getElementById('payment-total').textContent = money(result.data.total);
+        showMessage('payment-message', '');
+        showStep('step-payment');
+      } catch (err) {
+        showMessage('address-message', err.message); // e.g. not enough stock
+      }
+    });
+
+    // Formats the card number as "4242 4242 4242 4242" while typing
+    document.getElementById('cardNumber').addEventListener('input', (e) => {
+      const digits = e.target.value.replace(/\D/g, '').slice(0, 19);
+      e.target.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+    });
+
+    // Adds the "/" in the expiry date automatically
+    document.getElementById('expiry').addEventListener('input', (e) => {
+      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+      e.target.value = digits.length > 2 ? digits.slice(0, 2) + '/' + digits.slice(2) : digits;
+    });
+
+    // Step 2: the mock payment
+    document.getElementById('payment-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!orderId) return;
+      const form = e.target;
+      const button = form.querySelector('button');
+
+      const body = {
+        cardName: document.getElementById('cardName').value.trim(),
+        cardNumber: document.getElementById('cardNumber').value,
+        expiry: document.getElementById('expiry').value.trim(),
+        cvv: document.getElementById('cvv').value.trim()
+      };
+
+      button.disabled = true;
+      button.textContent = 'Processing payment...';
+      try {
+        const result = await api(`/checkout/${orderId}/pay`, 'POST', body);
+        const paid = result.data;
+        document.getElementById('done-order').textContent = '#' + paid.orderId;
+        document.getElementById('done-ref').textContent = paid.paymentRef;
+        document.getElementById('done-last4').textContent = paid.cardLast4;
+        document.getElementById('done-total').textContent = money(paid.total);
+        document.getElementById('track-link').href = `order.html?id=${paid.orderId}`;
+        form.reset(); // don't leave card details on the page
+        refreshCartCount();
+        showStep('step-done');
+      } catch (err) {
+        if (err.status === 400) {
+          showMessage('payment-message', err.message); // a typing mistake: fix it and try again
+        } else {
+          form.reset(); // 402 declined or 409 no longer pending: the order was cancelled
+          document.getElementById('failed-message').textContent = err.message;
+          showStep('step-failed');
+        }
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Pay now';
+      }
+    });
+
+    async function start() {
+      if (!(await requireLogin())) return;
+      loadSummary();
+    }
+    start();
+  </script>
+</body>
+</html>

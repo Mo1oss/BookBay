@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage customers – BookBay Admin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <h1>Manage customers</h1>
+    <div id="message" class="hidden"></div>
+
+    <div class="admin-layout">
+      <div class="table-wrap panel">
+        <table>
+          <thead><tr><th>Customer</th><th>Joined</th><th>Orders</th><th>Account</th><th></th></tr></thead>
+          <tbody id="customers-table"></tbody>
+        </table>
+      </div>
+      <section id="customer-detail" class="panel">
+        <p class="muted">Select a customer to see their orders.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay Admin</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    let selectedId = null;
+
+    async function loadCustomers() {
+      try {
+        const result = await api('/admin/customers');
+        const customers = result.data.customers;
+
+        document.getElementById('customers-table').innerHTML = customers.length === 0
+          ? '<tr><td colspan="5" class="empty-state">No customers yet.</td></tr>'
+          : customers.map((c) => `
+            <tr class="${c.id === selectedId ? 'selected' : ''}">
+              <td>${esc(c.name)}<div class="small muted">${esc(c.email)}</div></td>
+              <td>${formatDate(c.createdAt)}</td>
+              <td>${c.orderCount}</td>
+              <td>${statusBadge(c.isActive ? 'active' : 'inactive')}</td>
+              <td>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-small btn-outline" onclick="loadCustomerOrders(${c.id})">View</button>
+                  <button type="button" class="btn btn-small ${c.isActive ? 'btn-danger' : 'btn-outline'}"
+                          onclick="setActive(${c.id}, ${!c.isActive})">${c.isActive ? 'Deactivate' : 'Activate'}</button>
+                </div>
+              </td>
+            </tr>`).join('');
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    }
+
+    async function loadCustomerOrders(id) {
+      try {
+        const result = await api(`/admin/customers/${id}/orders`);
+        const { customer, orders } = result.data;
+        selectedId = id;
+
+        const rows = orders.map((order) => `
+          <tr>
+            <td><strong>#${order.id}</strong><div class="small muted">${formatDate(order.createdAt)}</div></td>
+            <td class="price">${money(order.total)}</td>
+            <td>${statusBadge(order.status)}</td>
+            <td>${statusBadge(order.paymentStatus)}</td>
+          </tr>`).join('');
+
+        document.getElementById('customer-detail').innerHTML = `
+          <h2>${esc(customer.name)} ${statusBadge(customer.isActive ? 'active' : 'inactive')}</h2>
+          <dl class="details-grid">
+            <div><dt>Email</dt><dd>${esc(customer.email)}</dd></div>
+            <div><dt>Address</dt><dd>${esc(customer.address || '—')}</dd></div>
+          </dl>
+          <h3 class="mt">Orders</h3>
+          ${orders.length === 0
+            ? '<p class="muted">No orders yet.</p>'
+            : `<div class="table-wrap"><table>
+                 <thead><tr><th>Order</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead>
+                 <tbody>${rows}</tbody>
+               </table></div>`}`;
+        loadCustomers(); // highlights the selected row
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    }
+
+    // A deactivated customer can't log in and is logged out on their next request
+    async function setActive(id, isActive) {
+      if (!isActive && !confirm('Deactivate this account? The customer will not be able to log in.')) return;
+      try {
+        const result = await api(`/admin/customers/${id}/status`, 'PATCH', { isActive });
+        toast(result.message);
+        if (selectedId === id) loadCustomerOrders(id);
+        else loadCustomers();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function start() {
+      if (!(await requireLogin(true))) return;
+      loadCustomers();
+    }
+    start();
+  </script>
+</body>
+</html>

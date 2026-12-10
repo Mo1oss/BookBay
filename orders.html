@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My orders – BookBay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <h1>My orders</h1>
+    <div id="message" class="hidden"></div>
+    <div id="orders"><p class="muted">Loading...</p></div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    async function loadOrders() {
+      const box = document.getElementById('orders');
+      try {
+        const result = await api('/orders');
+        const orders = result.data.orders;
+
+        if (orders.length === 0) {
+          box.innerHTML = `
+            <div class="panel empty-state">
+              <p>You haven't placed any orders yet.</p>
+              <a class="btn" href="index.html">Browse books</a>
+            </div>`;
+          return;
+        }
+
+        const rows = orders.map((order) => `
+          <tr>
+            <td><strong>#${order.id}</strong></td>
+            <td>${formatDate(order.createdAt)}</td>
+            <td>${order.itemCount}</td>
+            <td class="price">${money(order.total)}</td>
+            <td>${statusBadge(order.status)}</td>
+            <td>${statusBadge(order.paymentStatus)}</td>
+            <td><a class="btn btn-small btn-outline" href="order.html?id=${order.id}">View &amp; track</a></td>
+          </tr>`).join('');
+
+        box.innerHTML = `
+          <div class="table-wrap panel">
+            <table>
+              <thead><tr><th>Order</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th><th>Payment</th><th></th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`;
+      } catch (err) {
+        box.innerHTML = '';
+        showMessage('message', err.message);
+      }
+    }
+
+    async function start() {
+      if (!(await requireLogin())) return;
+      loadOrders();
+    }
+    start();
+  </script>
+</body>
+</html>
