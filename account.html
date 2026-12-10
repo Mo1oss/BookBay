@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My account – BookBay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <div class="panel medium">
+      <h1>My account</h1>
+      <p class="muted" id="account-info"></p>
+      <div id="message" class="hidden"></div>
+      <form id="account-form" class="form" novalidate>
+        <div class="form-row">
+          <div>
+            <label for="name">Full name</label>
+            <input type="text" id="name" maxlength="100" required>
+          </div>
+          <div>
+            <label for="email">Email</label>
+            <input type="email" id="email" required>
+          </div>
+        </div>
+        <div>
+          <label for="address">Delivery address</label>
+          <textarea id="address" maxlength="500" placeholder="Street, building, area, city"></textarea>
+        </div>
+        <fieldset>
+          <legend>Change password <span class="hint">(leave empty to keep your current password)</span></legend>
+          <div class="form-row">
+            <div>
+              <label for="newPassword">New password</label>
+              <input type="password" id="newPassword" autocomplete="new-password">
+            </div>
+            <div>
+              <label for="confirmPassword">Confirm new password</label>
+              <input type="password" id="confirmPassword" autocomplete="new-password">
+            </div>
+          </div>
+        </fieldset>
+        <div>
+          <label for="currentPassword">Current password
+            <span class="hint">Needed only if you change your email or password.</span>
+          </label>
+          <input type="password" id="currentPassword" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn">Save changes</button>
+      </form>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    function fillForm(user) {
+      document.getElementById('name').value = user.name;
+      document.getElementById('email').value = user.email;
+      document.getElementById('address').value = user.address || '';
+      document.getElementById('account-info').textContent = `Member since ${formatDate(user.createdAt)}`;
+    }
+
+    document.getElementById('account-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const newPassword = document.getElementById('newPassword').value;
+      if (newPassword !== document.getElementById('confirmPassword').value) {
+        return showMessage('message', 'The two new passwords do not match.');
+      }
+
+      const body = {
+        name: document.getElementById('name').value.trim(),
+        email: document.getElementById('email').value.trim(),
+        address: document.getElementById('address').value.trim(),
+        currentPassword: document.getElementById('currentPassword').value,
+        newPassword
+      };
+
+      try {
+        const result = await api('/account', 'PUT', body);
+        showMessage('message', result.message, 'success');
+        fillForm(result.data.user);
+        // Never leave passwords on the page
+        for (const id of ['newPassword', 'confirmPassword', 'currentPassword']) {
+          document.getElementById(id).value = '';
+        }
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    });
+
+    async function start() {
+      if (!(await requireLogin())) return;
+      try {
+        const result = await api('/account');
+        fillForm(result.data.user);
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+    }
+    start();
+  </script>
+</body>
+</html>
