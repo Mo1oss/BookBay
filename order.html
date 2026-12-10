@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order – BookBay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main class="container page">
+    <p><a href="orders.html">← All my orders</a></p>
+    <div id="message" class="hidden"></div>
+
+    <div id="order-view" class="hidden">
+      <div class="order-head">
+        <div>
+          <h1 id="order-title">Order</h1>
+          <p class="muted" id="order-date"></p>
+        </div>
+        <div class="order-actions">
+          <!-- Only shown while the order can still be cancelled -->
+          <button type="button" class="btn btn-danger hidden" id="cancel-button" onclick="cancelOrder()">Cancel order</button>
+          <button type="button" class="btn btn-outline" onclick="loadOrder()">Refresh status</button>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>Order status</h2>
+        <ol class="timeline" id="timeline"></ol>
+      </section>
+
+      <section class="panel">
+        <h2>Books in this order</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Book</th><th>Condition</th><th>Price</th><th>Qty</th><th>Subtotal</th></tr></thead>
+            <tbody id="order-items"></tbody>
+          </table>
+        </div>
+        <div class="totals"><span class="grand-total" id="order-total"></span></div>
+      </section>
+
+      <section class="panel">
+        <dl class="details-grid" id="order-details"></dl>
+      </section>
+
+      <section class="panel">
+        <h2>History</h2>
+        <ul class="history" id="order-history"></ul>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">BookBay · KH5041CMD coursework project</div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script>
+    const orderId = Number(getParam('id'));
+    const STEPS = ['pending', 'paid', 'processing', 'shipped', 'delivered'];
+
+    // The status timeline: each step the order reached is coloured, with its time
+    function showTimeline(order) {
+      const reachedAt = {};
+      order.history.forEach((entry) => { reachedAt[entry.status] = entry.changedAt; });
+
+      let steps = STEPS.map((status) => {
+        let className = reachedAt[status] ? 'done' : '';
+        if (order.status === status) className = 'done current';
+        const time = reachedAt[status] ? `<span class="step-time">${formatDate(reachedAt[status])}</span>` : '';
+        return `<li class="${className}">${status.charAt(0).toUpperCase() + status.slice(1)}${time}</li>`;
+      });
+
+      // A cancelled order shows only the steps it reached, then "Cancelled"
+      if (order.status === 'cancelled') {
+        steps = steps.filter((step, i) => reachedAt[STEPS[i]]);
+        steps.push(`<li class="cancelled">Cancelled<span class="step-time">${formatDate(reachedAt.cancelled)}</span></li>`);
+      }
+      document.getElementById('timeline').innerHTML = steps.join('');
+    }
+
+    function showOrder(order) {
+      document.title = `Order #${order.id} – BookBay`;
+      document.getElementById('order-title').innerHTML = `Order #${order.id} ${statusBadge(order.status)}`;
+      document.getElementById('order-date').textContent = 'Placed on ' + formatDate(order.createdAt);
+      document.getElementById('cancel-button').classList.toggle('hidden', !order.canCancel);
+      showTimeline(order);
+
+      document.getElementById('order-items').innerHTML = order.items.map((item) => `
+        <tr>
+          <td>${item.bookId ? `<a href="book.html?id=${item.bookId}">${esc(item.title)}</a>` : esc(item.title)}</td>
+          <td>${conditionBadge(item.bookCondition)}</td>
+          <td>${money(item.unitPrice)}</td>
+          <td>${item.quantity}</td>
+          <td>${money(item.unitPrice * item.quantity)}</td>
+        </tr>`).join('');
+      document.getElementById('order-total').textContent = 'Total: ' + money(order.total);
+
+      document.getElementById('order-details').innerHTML = `
+        <div><dt>Delivery address</dt><dd>${esc(order.deliveryAddress)}</dd></div>
+        <div><dt>Payment</dt><dd>${statusBadge(order.paymentStatus)}</dd></div>
+        <div><dt>Payment reference</dt><dd>${esc(order.paymentRef || '—')}</dd></div>
+        <div><dt>Card</dt><dd>${order.cardLast4 ? '•••• ' + esc(order.cardLast4) : '—'}</dd></div>`;
+
+      // Newest first
+      document.getElementById('order-history').innerHTML = order.history.slice().reverse().map((entry) => `
+        <li>
+          <span>${statusBadge(entry.status)} ${esc(entry.note || '')}</span>
+          <span class="small muted">${formatDate(entry.changedAt)}</span>
+        </li>`).join('');
+
+      document.getElementById('order-view').classList.remove('hidden');
+    }
+
+    async function loadOrder() {
+      try {
+        const result = await api(`/orders/${orderId}`);
+        showOrder(result.data.order);
+      } catch (err) {
+        document.getElementById('order-view').classList.add('hidden');
+        showMessage('message', err.message);
+      }
+    }
+
+    async function cancelOrder() {
+      if (!confirm('Cancel this order? If you already paid, the payment will be refunded.')) return;
+      try {
+        const result = await api(`/orders/${orderId}/cancel`, 'PATCH');
+        showMessage('message', '');
+        toast(result.message);
+      } catch (err) {
+        showMessage('message', err.message);
+      }
+      loadOrder(); // shows the new status and hides the button
+    }
+
+    async function start() {
+      if (!(await requireLogin())) return;
+      if (!orderId) return showMessage('message', 'No order was selected.');
+      loadOrder();
+    }
+    start();
+  </script>
+</body>
+</html>
