@@ -1,22 +1,23 @@
 {
-  "name": "bookbay",
+  "name": "bookbay-backend",
   "version": "1.0.0",
-  "description": "BookBay - an online bookstore for new and used books",
+  "description": "BookBay API - an online bookstore for new and used books",
   "main": "server.js",
+  "type": "commonjs",
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "db:setup": "node database/setup.js",
     "test": "node --test"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
     "jsonwebtoken": "^9.0.2",
-    "mysql2": "^3.11.5",
-    "socket.io": "^4.8.1"
+    "mysql2": "^3.11.5"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

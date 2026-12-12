@@ -1,50 +1,57 @@
-// Creates and configures the Express application (the "app").
-// server.js imports this and starts listening.
 const express = require('express');
-const path = require('path');
 const cookieParser = require('cookie-parser');
-
-const { securityHeaders, checkOrigin } = require('./middleware/security');
-const { notFound, errorHandler } = require('./middleware/errorHandler');
+const cors = require('cors');
 
 const authRouter = require('./routes/authRoutes');
 const accountRouter = require('./routes/accountRoutes');
 const bookRouter = require('./routes/bookRoutes');
+const preferenceRouter = require('./routes/preferenceRoutes');
 const wishlistRouter = require('./routes/wishlistRoutes');
 const cartRouter = require('./routes/cartRoutes');
 const checkoutRouter = require('./routes/checkoutRoutes');
 const orderRouter = require('./routes/orderRoutes');
 const adminRouter = require('./routes/adminRoutes');
-const preferenceRouter = require('./routes/preferenceRoutes');
-const pageRouter = require('./routes/pageRoutes');
 
+// Create an instance of the Express application
 const app = express();
 
-app.disable('x-powered-by'); // don't advertise that we use Express
+// The frontend runs on Live Server (port 5500). Only these pages may call the API
+// with the login cookie. Every other website is blocked by the browser.
+app.use(cors({
+  origin: [process.env.FRONTEND_URL || 'http://127.0.0.1:5500', 'http://localhost:5500'],
+  credentials: true
+}));
 
-// Middleware that runs for every request
-app.use(securityHeaders);
-app.use(express.json({ limit: '20kb' })); // parse JSON bodies (and refuse huge ones)
-app.use(cookieParser()); // fills req.cookies
-app.use(express.static(path.join(__dirname, 'public'))); // CSS, JS and images
+// Read JSON request bodies (max 10kb) and cookies
+app.use(express.json({ limit: '10kb' }));
+app.use(cookieParser());
 
-// JSON API (version 1)
-app.use('/api', checkOrigin);
+// All API routes start with /api/v1
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/account', accountRouter);
 app.use('/api/v1/books', bookRouter);
+app.use('/api/v1/preferences', preferenceRouter);
 app.use('/api/v1/wishlist', wishlistRouter);
 app.use('/api/v1/cart', cartRouter);
 app.use('/api/v1/checkout', checkoutRouter);
 app.use('/api/v1/orders', orderRouter);
 app.use('/api/v1/admin', adminRouter);
-app.use('/api/v1/preferences', preferenceRouter);
 
-// HTML pages
-app.use('/', pageRouter);
+// Any other URL
+app.use((req, res) => {
+  res.status(404).json({ status: 'fail', message: 'Route not found.' });
+});
 
-// Must be last: unknown URLs, then errors
-app.use(notFound);
-app.use(errorHandler);
+// Last stop for any error. Express 5 sends errors from async controllers here.
+// The real error is printed on the server; the user only sees a general message.
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ status: 'fail', message: 'The request body is not valid JSON.' });
+  }
+  console.error(err);
+  res.status(500).json({ status: 'error', message: 'Something went wrong on the server.' });
+});
 
-module.exports = { app };
+module.exports = {
+  app,
+};
