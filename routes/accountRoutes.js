@@ -6,7 +6,7 @@ const accountRouter = express.Router();
 
 accountRouter.use(verifyToken); // every account route needs a login
 
-accountRouter.get('/', getAccount);    // My details
-accountRouter.put('/', updateAccount); // Update my details
+accountRouter.get('/', getAccount);    //Show the logged-in user's details
+accountRouter.put('/', updateAccount); // Save changes to the logged-in user's details
 
 module.exports = accountRouter;

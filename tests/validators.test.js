@@ -12,7 +12,7 @@ const {
     isExpiryValid
 } = require('../utils/validators');
 
-// ---------- Card checks ----------
+// Card checks 
 
 test('accepts valid test card numbers (with or without spaces)', () => {
     assert.strictEqual(passesLuhn('4242 4242 4242 4242'), true);

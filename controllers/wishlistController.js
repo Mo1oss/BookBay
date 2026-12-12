@@ -27,7 +27,7 @@ const addToWishlist = async (req, res) => {
         return res.status(404).json({ status: 'fail', message: 'Book not found.' });
     }
 
-    // INSERT IGNORE: saving a book twice does nothing (no error)
+    // INSERT IGNORE means if the book is already in her wishlist, it just skips it, so there's no duplicate and no error.
     await db.query('INSERT IGNORE INTO wishlist_items (user_id, book_id) VALUES (?, ?)', [req.user.id, bookId]);
     return res.status(201).json({ status: 'success', message: `"${books[0].title}" saved to your wishlist.` });
 };

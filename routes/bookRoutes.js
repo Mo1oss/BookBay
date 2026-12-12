@@ -17,7 +17,7 @@ const bookRouter = express.Router();
 bookRouter.get('/', listBooks);                // Search, filter, sort, pages
 bookRouter.get('/filters', getFilterOptions);  // Genres and authors for the dropdowns
 bookRouter.get('/recent', getRecentlyViewed);  // From the bb_recent cookie
-bookRouter.get('/:id', getBook);               // One book + other copies (must come after /filters and /recent)
+bookRouter.get('/:id', getBook);               // One book + other copies 
 
 // Admin only
 bookRouter.post('/', verifyAdmin, createBook);
