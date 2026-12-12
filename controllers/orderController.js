@@ -275,7 +275,7 @@ const getMyOrder = async (req, res) => {
     }
 
     const order = await loadFullOrder(id);
-    // 404 (not 403) for someone else's order, so nobody can find out which order numbers exist
+    
     if (!order || order.userId !== req.user.id) {
         return res.status(404).json({ status: 'fail', message: 'Order not found.' });
     }
@@ -320,7 +320,7 @@ const cancelMyOrder = async (req, res) => {
     return res.status(200).json({ status: 'success', message: 'Your order has been cancelled.', data: { order: updated } });
 };
 
-// ---------- Manage orders (admin) ----------
+// Manage orders (admin)
 
 // GET /api/v1/admin/orders?status=paid
 const getAllOrders = async (req, res) => {
