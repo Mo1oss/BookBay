@@ -36,7 +36,7 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-// ---------- Display helpers ----------
+// Display helpers 
 
 function money(amount) {
   return 'EGP ' + Number(amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -103,7 +103,7 @@ function toast(text, type = 'success') {
   box.timer = setTimeout(() => box.classList.remove('show'), 3000);
 }
 
-// ---------- Header menu (same on every page) ----------
+// Header menu (same on every page) 
 
 // Builds the menu for a guest, a customer or an admin and returns the user (or null).
 // The menu only makes the site easy to use: the backend checks every request anyway.
