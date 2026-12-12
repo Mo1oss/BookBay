@@ -4,7 +4,6 @@ const { cleanText, toInt, toPrice } = require('../utils/validators');
 
 const CONDITIONS = ['New', 'Like New', 'Very Good', 'Good', 'Acceptable'];
 
-// Columns renamed to camelCase so the JSON is consistent
 const BOOK_FIELDS = `id, title, author, genre, isbn, description,
     book_condition AS bookCondition, condition_note AS conditionNote,
     price, stock, cover_url AS coverUrl, created_at AS createdAt`;

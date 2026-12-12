@@ -62,7 +62,7 @@ const toPrice = (value) => {
     return Math.round(number * 100) / 100;
 };
 
-// ---------- Card checks for the mock payment (nothing is stored) ----------
+// Card checks for the mock payment (nothing is stored)
 
 const cleanCardNumber = (cardNumber) => String(cardNumber || '').replace(/[\s-]/g, '');
 
@@ -95,7 +95,7 @@ const isExpiryValid = (expiry, today = new Date()) => {
     const year = 2000 + Number(match[2]);
     if (month < 1 || month > 12) return false;
 
-    // new Date(year, month, 1) is the first day of the NEXT month
+    // new Date(year, month, 1) is the first day of the next month
     return today < new Date(year, month, 1);
 };
 

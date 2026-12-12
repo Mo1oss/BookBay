@@ -12,7 +12,7 @@ const db = mysql.createPool({
     decimalNumbers: true // return prices as numbers, not strings
 });
 
-// ---------- Tables (created when the server starts, if they don't exist) ----------
+// Tables (created when the server starts, if they don't exist)
 
 // is_active: 1 = can log in, 0 = deactivated by the admin
 const createUserTable = `CREATE TABLE IF NOT EXISTS users (
@@ -119,7 +119,7 @@ const createTables = [
     createOrderHistoryTable
 ];
 
-// ---------- Sample data (only added when the tables are empty) ----------
+// Sample data (only added when the tables are empty) 
 
 const sampleBooks = `INSERT INTO books (title, author, genre, isbn, description, book_condition, condition_note, price, stock) VALUES
 ('Clean Code', 'Robert C. Martin', 'Programming', '9780132350884',

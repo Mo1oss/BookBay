@@ -10,7 +10,7 @@ const {
     canCustomerCancel
 } = require('../utils/orderRules');
 
-// ---------- Cart maths ----------
+// Cart maths
 
 test('calculates a line total', () => {
     assert.strictEqual(calculateLineTotal(450, 3), 1350);
@@ -42,7 +42,7 @@ test('no problems when there is enough stock', () => {
     assert.deepStrictEqual(findStockProblems([{ bookId: 1, title: 'Dune', quantity: 2, stock: 2 }]), []);
 });
 
-// ---------- Order statuses ----------
+// Order statuses
 
 test('admin can move an order forward one step at a time', () => {
     assert.strictEqual(canAdminChangeStatus('paid', 'processing'), true);

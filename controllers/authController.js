@@ -24,7 +24,7 @@ const findSafeUser = async (id) => {
 const registerUser = async (req, res) => {
     const body = req.body || {};
 
-    // 1. Clean input (do NOT trim passwords)
+    // 1. Clean input 
     const name = cleanText(body.name);
     const email = cleanEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
@@ -78,7 +78,7 @@ const loginUser = async (req, res) => {
     const [users] = await db.query('SELECT * FROM users WHERE email = ?', [email]);
     const user = users[0];
 
-    // Same message for a wrong email or a wrong password,
+    // Same message for a wrong email or a wrong password
     // so attackers can't find out which emails have accounts
     const isMatch = user ? await bcrypt.compare(password, user.password_hash) : false;
     if (!isMatch) {
